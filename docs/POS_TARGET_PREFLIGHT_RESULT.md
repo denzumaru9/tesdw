@@ -98,3 +98,15 @@ Local acceptance run against source snapshots fetched from DW `main`:
 **Important limitation:** this is a policy/patch-engine prototype, not an integration into `gemini_runner.py`. The runner's candidate normalization, target selection, tracked-file gate, locality check, and final patch construction still need a coordinated test-only overlay before the Qwen workflow can use new-file creation. The GitHub Actions workflow job has been added, but no Actions run for the latest experiment head was returned by the GitHub run lookup, so the 11-test result above is reported as a local acceptance run, not a CI pass.
 
 The Qwen multi-task run remains paused. No official DW or POS repository was modified, and PR #4 remains Draft.
+
+## Disposable runner integration prototype — pending CI result
+
+The next layer has now been implemented only in the `tesdw` experiment branch:
+
+- `scripts/apply_pos_safe_bootstrap_overlay.py` applies a fail-closed overlay to a copied `gemini_runner.py` in a disposable fixture. It uses the workflow-provided `DW_BOOTSTRAP_ALLOWED_PATHS` value as an exact, pre-generation grant; it does not let model output widen the grant.
+- The overlay wires the grant into target selection, `allowed()`, candidate validation, locality validation, the final tracked-file gate, and `FilePatch` construction using `NEW_FILE_PRECONDITION`.
+- New-file grants are restricted to exact normalized paths under approved implementation roots/extensions, with an existing parent directory, no symlink/traversal, no overwrite, and denials for sensitive/security/credential/secret/payment/billing and dependency-manifest/lockfile paths.
+- `scripts/test_pos_runner_safe_bootstrap_integration.py` exercises the copied runner's candidate validator through the actual DW atomic patch engine. It checks authorized creation, undeclared-path rejection, existing tracked-file edits, missing-parent/sensitive-path rejection, and the no-overwrite precondition.
+- A dedicated `runner-safe-bootstrap-integration` Actions job prepares a disposable source-bearing fixture, applies the overlay, and runs those acceptance tests.
+
+This is still an experiment-only overlay, not an official DW change and not a Qwen run. The job was just added; its CI result has not yet been verified. If the overlay fails its exact-source assertions or the acceptance tests fail, the Qwen workflow remains paused. The official DW and POS repositories remain untouched, and PR #4 remains Draft.
