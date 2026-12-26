@@ -1,0 +1,178 @@
+name: DW POS Target Readiness Preflight
+
+on:
+  push:
+    branches: [test/qwen-pos-roadmap-autonomous]
+  pull_request:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: dw-pos-target-preflight
+  cancel-in-progress: false
+
+jobs:
+  target-readiness:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout tesdw experiment harness
+        uses: actions/checkout@v4
+        with:
+          path: tesdw
+          persist-credentials: false
+
+      - name: Checkout DW runtime source
+        uses: actions/checkout@v4
+        with:
+          repository: denzumaru9/dw
+          ref: main
+          path: dw-runtime
+          persist-credentials: false
+
+      - name: Checkout POS as disposable target
+        uses: actions/checkout@v4
+        with:
+          repository: denzumaru9/POS-LUCKYBATHGROOMING
+          ref: main
+          path: pos-target
+          persist-credentials: false
+
+      - name: Install actual DW runner modules
+        run: |
+          cp dw-runtime/gemini_runner.py pos-target/
+          cp dw-runtime/engineering_memory.py dw-runtime/llm_provider.py dw-runtime/dw_context_engine.py pos-target/
+          cp -a dw-runtime/dw_engine pos-target/
+          cp tesdw/roadmaps/POS_LUCKYBATHGROOMING_ROADMAP.md pos-target/ROADMAP.txt
+          cat > pos-target/roadmap_execution.json <<'JSON'
+          {"schema_version":1,"active_phase":2,"authorized_phases":[2],"authorization":{"granted":false,"security_scope_authorized_phases":[]}}
+          JSON
+
+      - name: Apply test-only readiness guard to disposable runner
+        run: python3 tesdw/scripts/apply_pos_preflight_guard.py
+
+      - name: Prove DW blocks before any model invocation
+        working-directory: pos-target
+        env:
+          DW_EXTERNAL_AI_ENABLED: 'false'
+          USER_TASK: "AUTO: Inspect the POS roadmap and select one safe unfinished implementation task. Do not invent files or edit documentation. If no tracked application source exists, record the exact blocker and stop before inference. [DW_TASK_ID=pos-roadmap-preflight-01] [ROADMAP_PHASE=2]"
+        run: |
+          set +e
+          python3 gemini_runner.py
+          result=$?
+          set -e
+          if [ "$result" -ne 2 ]; then
+            echo "Expected DW blocked exit code 2; received $result"
+            exit 1
+          fi
+          echo "DW_BLOCKED_EXIT=PASS"
+
+      - name: Verify durable blocked ledger and zero inference attempts
+        working-directory: pos-target
+        run: |
+          python3 - <<'PY'
+          import json
+          from pathlib import Path
+          ledger = json.loads(Path(".dw/engineering-memory.json").read_text())
+          report = json.loads(Path(".dw/generation-blocked.json").read_text())
+          assert len(ledger["records"]) == 1, ledger
+          record = ledger["records"][0]
+          assert record["status"] == "blocked", record
+          assert "pos-roadmap-preflight-01" in record["task"], record
+          assert record["files"] == [], record
+          assert "no tracked in-scope implementation source" in record["feedback"].lower(), record
+          assert "pos-roadmap-preflight-01" in ledger["blocked_task_ids"], ledger
+          assert report["failure_category"] == "no_implementation_targets", report
+          assert report["generation_attempts"] == 0, report
+          assert report["provider"] == "not_invoked", report
+          print("PRE_INFERENCE_BLOCK=PASS")
+          print("DURABLE_BLOCKED_LEDGER=PASS")
+          print("MODEL_INVOCATIONS=0")
+          print("BLOCK_REASON=" + record["feedback"])
+          PY
+
+      - name: Preserve preflight evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: dw-pos-target-readiness-evidence
+          path: |
+            pos-target/.dw/engineering-memory.json
+            pos-target/.dw/generation-blocked.json
+          if-no-files-found: ignore
+          retention-days: 14
+
+  safe-bootstrap-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout tesdw experiment harness
+        uses: actions/checkout@v4
+        with:
+          path: tesdw
+          persist-credentials: false
+
+      - name: Checkout DW runtime source
+        uses: actions/checkout@v4
+        with:
+          repository: denzumaru9/dw
+          ref: main
+          path: dw-runtime
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run safe-bootstrap policy acceptance tests against actual DW patch engine
+        env:
+          DW_RUNTIME_ROOT: ${{ github.workspace }}/dw-runtime
+        run: |
+          python3 tesdw/scripts/test_safe_bootstrap_policy.py
+
+  runner-safe-bootstrap-integration:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout tesdw experiment harness
+        uses: actions/checkout@v4
+        with:
+          path: tesdw
+          persist-credentials: false
+
+      - name: Checkout DW runtime source
+        uses: actions/checkout@v4
+        with:
+          repository: denzumaru9/dw
+          ref: main
+          path: dw-runtime
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Prepare disposable source-bearing fixture repository
+        run: |
+          mkdir -p pos-target/app/src
+          cp dw-runtime/*.py pos-target/
+          cp -a dw-runtime/dw_engine pos-target/
+          printf "def existing():\\n    return 1\\n" > pos-target/app/src/existing.py
+          git -C pos-target init -q
+          git -C pos-target config user.email "dw-test@example.invalid"
+          git -C pos-target config user.name "DW Acceptance"
+          git -C pos-target add app/src/existing.py
+          git -C pos-target commit -qm "bootstrap integration fixture"
+
+      - name: Apply safe-bootstrap overlay to disposable runner
+        run: python3 tesdw/scripts/apply_pos_safe_bootstrap_overlay.py
+
+      - name: Exercise candidate validation through atomic patch execution
+        working-directory: pos-target
+        env:
+          DW_BOOTSTRAP_ALLOWED_PATHS: app/src/new_service.py
+        run: python3 ../tesdw/scripts/test_pos_runner_safe_bootstrap_integration.py
