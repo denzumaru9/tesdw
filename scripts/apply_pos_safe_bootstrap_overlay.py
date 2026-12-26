@@ -34,10 +34,11 @@ replace_once(
 
 def _safe_bootstrap_source(root, name):
     """Allow only an exact pre-generation path grant for a genuinely new source file."""
-    if name not in _bootstrap_grants():
+    grants = _bootstrap_grants()
+    if len(grants) != 1 or name not in grants:
         return False
     p = PurePosixPath(name)
-    implementation_roots = {"app", "src", "lib", "scripts"}
+    implementation_roots = {"app", "src", "lib"}
     implementation_extensions = {
         ".py", ".js", ".jsx", ".ts", ".tsx", ".mjs", ".cjs", ".kt", ".java",
         ".cpp", ".cc", ".cxx", ".h", ".hpp", ".hh", ".hxx", ".sql",
