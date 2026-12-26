@@ -206,6 +206,47 @@ replace_once(
 )
 
 replace_once(
+'''def main():
+''',
+'''def build_file_patches(changes, tracked, root=ROOT):
+    """Build preconditioned patches for tracked edits and exact-granted new files."""
+    patches = []
+    for item in changes:
+        name = item["path"]
+        if name not in tracked:
+            if not _safe_bootstrap_source(root, name):
+                raise ValueError("new-file path lacks an exact bootstrap grant: " + name)
+            expected = NEW_FILE_PRECONDITION
+        else:
+            expected = sha256_text((root / name).read_text(encoding="utf-8"))
+        patches.append(FilePatch(path=name, expected_sha256=expected, content=item["content"]))
+    return patches
+
+
+def main():
+''',
+    "shared final patch builder",
+)
+
+replace_once(
+'''    patches = [
+        FilePatch(
+            path=item["path"],
+            expected_sha256=(
+                NEW_FILE_PRECONDITION if item["path"] not in tracked
+                else sha256_text((ROOT / item["path"]).read_text(encoding="utf-8"))
+            ),
+            content=item["content"],
+        )
+        for item in changes
+    ]
+''',
+'''    patches = build_file_patches(changes, tracked, root=ROOT)
+''',
+    "main uses tested final patch builder",
+)
+
+replace_once(
 '''    last_error = "No provider response."
 ''',
 '''    if bootstrap_targets:
