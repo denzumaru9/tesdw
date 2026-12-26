@@ -101,3 +101,32 @@ jobs:
             pos-target/.dw/generation-blocked.json
           if-no-files-found: ignore
           retention-days: 14
+
+  safe-bootstrap-policy:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout tesdw experiment harness
+        uses: actions/checkout@v4
+        with:
+          path: tesdw
+          persist-credentials: false
+
+      - name: Checkout DW runtime source
+        uses: actions/checkout@v4
+        with:
+          repository: denzumaru9/dw
+          ref: main
+          path: dw-runtime
+          persist-credentials: false
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run safe-bootstrap policy acceptance tests against actual DW patch engine
+        env:
+          DW_RUNTIME_ROOT: ${{ github.workspace }}/dw-runtime
+        run: |
+          python3 tesdw/scripts/test_safe_bootstrap_policy.py
