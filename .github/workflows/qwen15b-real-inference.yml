@@ -94,7 +94,7 @@ jobs:
           DW_MAX_OUTPUT_TOKENS: '700'
           DW_LOCAL_CONTEXT_CHARS: '12000'
           DW_EXTERNAL_AI_ENABLED: 'false'
-          USER_TASK: "Update normalize_name so non-string values return an empty string and string values are trimmed and lowercased. Preserve its name and signature. Change no other source file. [DW_TASK_ID=qwen15b-real-inference]"
+          USER_TASK: "Modify only src/feature.py and only the body of normalize_name(value). Required behavior: normalize_name(None) == ''; normalize_name(123) == ''; normalize_name('  Alice  ') == 'alice'; normalize_name(' BOB ') == 'bob'. Implement the string case with exactly: return value.strip().lower() after the non-string guard. Implement the non-string guard as: if not isinstance(value, str): return ''. Preserve the function name and signature. Do not edit any other file. [DW_TASK_ID=qwen15b-real-inference]"
         run: python "${{ github.workspace }}/dw-source/gemini_runner.py"
 
       - name: Verify model-generated patch and ledger
