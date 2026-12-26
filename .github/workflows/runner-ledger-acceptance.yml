@@ -119,3 +119,4 @@ jobs:
             runner-target/.dw/engineering-memory.json
             runner-target/dw-acceptance-report.json
           if-no-files-found: ignore
+          include-hidden-files: true
