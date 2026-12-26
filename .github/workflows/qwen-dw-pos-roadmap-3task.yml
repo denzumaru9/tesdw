@@ -1,6 +1,8 @@
 name: DW POS Target Readiness Preflight
 
 on:
+  push:
+    branches: [test/qwen-pos-roadmap-autonomous]
   pull_request:
     branches: [main]
 
