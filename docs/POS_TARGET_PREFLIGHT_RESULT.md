@@ -1,0 +1,77 @@
+# POS target readiness preflight — 2026-12-26
+
+## Result
+
+**PASS: the copied DW runner stops before inference when the selected repository has no tracked implementation source.**
+
+GitHub Actions run: https://github.com/denzumaru9/tesdw/actions/runs/51919395785  
+Run ID: `51919395785`  
+Test branch: `test/qwen-pos-roadmap-autonomous`  
+Test commit: `a99a5beeea737b799eb585bf4e27f6a113f45bd8`  
+Artifact: `dw-pos-target-readiness-evidence` (ID `17900419090`)
+
+## What was tested
+
+- Checked out the actual `denzumaru9/dw` runner modules at `main`.
+- Checked out `denzumaru9/POS-LUCKYBATHGROOMING` at `main` into a disposable workspace.
+- Copied the POS roadmap into that workspace.
+- Applied `scripts/apply_pos_preflight_guard.py` to the disposable copy of `gemini_runner.py` only.
+- Executed the real runner entry point without configuring a model endpoint.
+- Verified the runner exited with the expected blocked code and persisted its engineering-memory record.
+
+## Acceptance evidence
+
+- `PRE_INFERENCE_BLOCK=PASS`
+- `DURABLE_BLOCKED_LEDGER=PASS`
+- `MODEL_INVOCATIONS=0`
+- Exactly one ledger record, status `blocked`, task ID `pos-roadmap-preflight-01`.
+- No changed files recorded.
+- Block category: `no_implementation_targets`.
+- Provider: `not_invoked`; generation attempts: `0`.
+
+The workflow job completed successfully, including all verification steps.
+
+## Why the Qwen three-task experiment is paused
+
+The POS repository's tracked tree contains documentation and a GitHub workflow, but no application implementation source or test suite in the runner's allowed implementation paths. A three-task implementation run would invite fabricated paths or documentation-only changes, so it is not a valid test of autonomous coding.
+
+The preceding Qwen run (#2) failed to produce a valid patch: one attempt invented a nonexistent Java path and later attempts returned malformed/truncated JSON. That failure is recorded separately and is not counted as a successful implementation.
+
+## Scope and limitations
+
+- All test-only changes are in `tesdw`; the overlay is applied only inside the disposable POS checkout during CI.
+- The official DW repository and POS repository were not modified.
+- The official DW `task_target_blocker()` implementation remains unchanged; this experiment proves the overlay behavior, not that the unmodified production runner already has this guard.
+- No Qwen model was started in this preflight.
+- The experiment PR remains Draft and must not be merged without explicit authorization.
+
+## Next valid gate
+
+Before retrying autonomous implementation against POS, the POS repository must contain real tracked application source and relevant tests in supported paths. Then run a fresh readiness check and only then reconsider the single-Qwen, multi-task recovery experiment.
+
+
+## Follow-up DW runner audit — safe project bootstrap gap
+
+A read-only source audit of the current DW `main` identified a second, deeper limitation. The patch engine already supports new files through `NEW_FILE_PRECONDITION = "__DW_NEW_FILE__"`, including parent-directory checks, repository-root confinement, no-overwrite behavior, and rollback. However, the generation and execution path prevents that capability from being used:
+
+1. `gemini_runner.py::allowed()` calls `_safe_existing_source(...)`, which requires every target to exist already.
+2. Exact-edit and unified-diff normalization both require an existing tracked file; unified diffs explicitly reject add-file operations.
+3. The final candidate gate requires every changed path to be in the Git tracked-file set and to exist as a regular file.
+4. `validate_patch_locality()` reads the previous file unconditionally, so it also rejects a new target.
+5. Patch construction unconditionally reads the previous file to calculate its SHA-256, rather than using the patch engine's new-file precondition.
+6. `dw_engine.execution.execute_task_patches()` correctly enforces task-level `allowed_paths`, but it does not distinguish a deliberately authorized new file from an arbitrary path. That distinction must be added before allowing bootstrap writes.
+7. `task_target_blocker()` in the production runner is still a no-op; the earlier passing preflight used a test-only overlay and must not be represented as a production fix.
+
+### Required safe-bootstrap design before another model run
+
+- Keep existing-file edits as the default path.
+- Permit a new file only when its exact normalized relative path was declared in an immutable, pre-generation task scope; never let model output create or widen that scope.
+- Require an approved implementation root and extension, an existing parent directory, no symlink component, no traversal/absolute path, and repository-root confinement.
+- Reject sensitive/security/credential paths and package/dependency lockfiles using the existing deny rules.
+- Require the exact path to match the task's explicit `allowed_paths`; do not use broad wildcards as an implicit grant for new files.
+- For new files, pass `NEW_FILE_PRECONDITION` to the existing atomic patch engine instead of reading a nonexistent file.
+- Update candidate validation and locality checks to treat a new file as a distinct create operation, while retaining current checks for existing files.
+- Add acceptance tests for: allowed create; undeclared create denied; existing-path overwrite denied; traversal denied; symlink denied; sensitive path denied; missing parent denied; and rollback/no partial writes.
+- Run those tests in the disposable `tesdw` workspace against a copied DW checkout. Do not touch official DW/POS repositories or start Qwen until these tests pass.
+
+This audit shows that enabling safe bootstrap is a cross-layer change, not a one-line relaxation of `allowed()`. The current Qwen multi-task trial therefore remains paused.
