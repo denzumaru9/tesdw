@@ -75,3 +75,26 @@ A read-only source audit of the current DW `main` identified a second, deeper li
 - Run those tests in the disposable `tesdw` workspace against a copied DW checkout. Do not touch official DW/POS repositories or start Qwen until these tests pass.
 
 This audit shows that enabling safe bootstrap is a cross-layer change, not a one-line relaxation of `allowed()`. The current Qwen multi-task trial therefore remains paused.
+
+
+## Safe-bootstrap policy prototype — acceptance result
+
+Added `scripts/test_safe_bootstrap_policy.py` and a dedicated `safe-bootstrap-policy` workflow job in the experiment branch. The harness imports the copied DW runtime modules and exercises the actual `dw_engine.execution.execute_task_patches()`, `dw_engine.paths.confined_path()`, and `dw_engine.patches.apply_patches()` implementation behind a test-only exact-path authorization wrapper.
+
+Local acceptance run against source snapshots fetched from DW `main`:
+
+- 11 tests passed.
+- Allowed new implementation file created through the DW patch engine.
+- Undeclared path denied.
+- Existing file overwrite denied.
+- Traversal and absolute paths denied.
+- Symlink component denied.
+- Sensitive paths and unapproved extensions/roots denied.
+- Missing parent denied.
+- Task-level `allowed_paths` independently enforced.
+- Injected second-file write failure rolled back the first created file; no partial files remained.
+- Output: `SAFE_BOOTSTRAP_ACCEPTANCE=PASS`.
+
+**Important limitation:** this is a policy/patch-engine prototype, not an integration into `gemini_runner.py`. The runner's candidate normalization, target selection, tracked-file gate, locality check, and final patch construction still need a coordinated test-only overlay before the Qwen workflow can use new-file creation. The GitHub Actions workflow job has been added, but no Actions run for the latest experiment head was returned by the GitHub run lookup, so the 11-test result above is reported as a local acceptance run, not a CI pass.
+
+The Qwen multi-task run remains paused. No official DW or POS repository was modified, and PR #4 remains Draft.
