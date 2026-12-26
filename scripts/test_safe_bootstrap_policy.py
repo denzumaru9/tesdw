@@ -13,7 +13,7 @@ from pathlib import Path, PurePosixPath
 from unittest import TestCase, main
 from unittest.mock import patch
 
-DW_ROOT = Path(__file__).resolve().parents[1] / "dw-runtime"
+DW_ROOT = Path(__import__("os").environ.get("DW_RUNTIME_ROOT", Path(__file__).resolve().parents[1] / "dw-runtime")).resolve()
 if str(DW_ROOT) not in sys.path:
     sys.path.insert(0, str(DW_ROOT))
 
@@ -79,7 +79,7 @@ class SafeBootstrapAcceptance(TestCase):
         self.root = Path(self.temp.name).resolve()
         import subprocess
         subprocess.run(["git", "init", "-q"], cwd=self.root, check=True)
-        (self.root / "app").mkdir()
+        (self.root / "app" / "src").mkdir(parents=True)
         (self.root / "src").mkdir()
         (self.root / "lib").mkdir()
         self.grant = frozenset({"app/src/main.py"})
