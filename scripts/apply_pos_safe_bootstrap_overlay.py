@@ -88,18 +88,18 @@ replace_once(
 )
 
 replace_once(
-'''    if primary_targets:
-        target_constraint = ", ".join(primary_targets)
+'''    primary_targets = hinted_targets[:4] if hinted_targets else ranked_targets[:4]
+    target_constraint = ", ".join(primary_targets) if primary_targets else ", ".join(sorted(relevant_targets))
 ''',
-'''    bootstrap_targets = sorted(
+'''    primary_targets = hinted_targets[:4] if hinted_targets else ranked_targets[:4]
+    bootstrap_targets = sorted(
         name for name in _bootstrap_grants()
         if _safe_bootstrap_source(ROOT, name)
     )
     if bootstrap_targets:
         primary_targets = list(dict.fromkeys(primary_targets + bootstrap_targets))
         relevant_targets.update(bootstrap_targets)
-    if primary_targets:
-        target_constraint = ", ".join(primary_targets)
+    target_constraint = ", ".join(primary_targets) if primary_targets else ", ".join(sorted(relevant_targets))
 ''',
     "immutable target-scope expansion",
 )
