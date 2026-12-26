@@ -110,13 +110,21 @@ jobs:
           print("LEDGER_REMAINS_PATCH_GENERATED=PASS")
           PY
 
+      - name: Prepare runner and validator evidence
+        if: always()
+        run: |
+          mkdir -p acceptance-evidence
+          if [ -f runner-target/.dw/engineering-memory.json ]; then
+            cp runner-target/.dw/engineering-memory.json acceptance-evidence/engineering-memory.json
+          fi
+          if [ -f runner-target/dw-acceptance-report.json ]; then
+            cp runner-target/dw-acceptance-report.json acceptance-evidence/dw-acceptance-report.json
+          fi
+
       - name: Upload runner and validator evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
           name: dw-runner-ledger-acceptance
-          path: |
-            runner-target/.dw/engineering-memory.json
-            runner-target/dw-acceptance-report.json
+          path: acceptance-evidence/
           if-no-files-found: ignore
-          include-hidden-files: true
