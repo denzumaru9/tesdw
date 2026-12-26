@@ -48,3 +48,30 @@ The preceding Qwen run (#2) failed to produce a valid patch: one attempt invente
 ## Next valid gate
 
 Before retrying autonomous implementation against POS, the POS repository must contain real tracked application source and relevant tests in supported paths. Then run a fresh readiness check and only then reconsider the single-Qwen, multi-task recovery experiment.
+
+
+## Follow-up DW runner audit — safe project bootstrap gap
+
+A read-only source audit of the current DW `main` identified a second, deeper limitation. The patch engine already supports new files through `NEW_FILE_PRECONDITION = "__DW_NEW_FILE__"`, including parent-directory checks, repository-root confinement, no-overwrite behavior, and rollback. However, the generation and execution path prevents that capability from being used:
+
+1. `gemini_runner.py::allowed()` calls `_safe_existing_source(...)`, which requires every target to exist already.
+2. Exact-edit and unified-diff normalization both require an existing tracked file; unified diffs explicitly reject add-file operations.
+3. The final candidate gate requires every changed path to be in the Git tracked-file set and to exist as a regular file.
+4. `validate_patch_locality()` reads the previous file unconditionally, so it also rejects a new target.
+5. Patch construction unconditionally reads the previous file to calculate its SHA-256, rather than using the patch engine's new-file precondition.
+6. `dw_engine.execution.execute_task_patches()` correctly enforces task-level `allowed_paths`, but it does not distinguish a deliberately authorized new file from an arbitrary path. That distinction must be added before allowing bootstrap writes.
+7. `task_target_blocker()` in the production runner is still a no-op; the earlier passing preflight used a test-only overlay and must not be represented as a production fix.
+
+### Required safe-bootstrap design before another model run
+
+- Keep existing-file edits as the default path.
+- Permit a new file only when its exact normalized relative path was declared in an immutable, pre-generation task scope; never let model output create or widen that scope.
+- Require an approved implementation root and extension, an existing parent directory, no symlink component, no traversal/absolute path, and repository-root confinement.
+- Reject sensitive/security/credential paths and package/dependency lockfiles using the existing deny rules.
+- Require the exact path to match the task's explicit `allowed_paths`; do not use broad wildcards as an implicit grant for new files.
+- For new files, pass `NEW_FILE_PRECONDITION` to the existing atomic patch engine instead of reading a nonexistent file.
+- Update candidate validation and locality checks to treat a new file as a distinct create operation, while retaining current checks for existing files.
+- Add acceptance tests for: allowed create; undeclared create denied; existing-path overwrite denied; traversal denied; symlink denied; sensitive path denied; missing parent denied; and rollback/no partial writes.
+- Run those tests in the disposable `tesdw` workspace against a copied DW checkout. Do not touch official DW/POS repositories or start Qwen until these tests pass.
+
+This audit shows that enabling safe bootstrap is a cross-layer change, not a one-line relaxation of `allowed()`. The current Qwen multi-task trial therefore remains paused.
