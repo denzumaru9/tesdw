@@ -69,7 +69,7 @@ jobs:
           DW_LOCAL_TIMEOUT_SECONDS: '30'
           DW_MAX_OUTPUT_TOKENS: '700'
           DW_EXTERNAL_AI_ENABLED: 'false'
-          USER_TASK: "Update normalize_name so non-string values return an empty string and string values are trimmed and lowercased. Preserve its name and signature. [DW_TASK_ID=capability-runner-ledger]"
+          USER_TASK: "Update normalize_name so non-string values return an empty string and string values are trimmed and lowercased. Preserve its name and signature. [DW_TASK_ID=runner-ledger-test]"
         run: python "${{ github.workspace }}/dw-source/gemini_runner.py"
 
       - name: Verify patch and engineering-memory ledger
