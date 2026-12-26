@@ -1,0 +1,50 @@
+name: Qwen 1.5B DW Acceptance
+
+on:
+  push:
+    branches:
+      - test/qwen15b-dw-validator
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  validate-generated-patch:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - name: Checkout tesdw test fixture
+        uses: actions/checkout@v4
+        with:
+          path: tesdw
+
+      - name: Checkout DW validator source
+        uses: actions/checkout@v4
+        with:
+          repository: denzumaru9/dw
+          ref: main
+          path: dw-source
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.12'
+
+      - name: Run DW deterministic validator and fixture tests
+        run: |
+          python dw-source/local_coding_engine.py \
+            --root tesdw/fixture \
+            --validate \
+            --output tesdw/dw-acceptance-report.json
+
+      - name: Upload acceptance report
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwen15b-dw-acceptance-report
+          path: tesdw/dw-acceptance-report.json
+          if-no-files-found: ignore
