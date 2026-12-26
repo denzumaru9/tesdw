@@ -1,4 +1,4 @@
-name: Qwen DW Autonomous POS Roadmap Trial (3 Tasks)
+name: DW POS Target Readiness Preflight
 
 on:
   pull_request:
@@ -8,13 +8,13 @@ permissions:
   contents: read
 
 concurrency:
-  group: qwen-dw-pos-roadmap-3task
+  group: dw-pos-target-preflight
   cancel-in-progress: false
 
 jobs:
-  autonomous-roadmap:
+  target-readiness:
     runs-on: ubuntu-latest
-    timeout-minutes: 60
+    timeout-minutes: 10
     steps:
       - name: Checkout tesdw experiment harness
         uses: actions/checkout@v4
@@ -30,7 +30,7 @@ jobs:
           path: dw-runtime
           persist-credentials: false
 
-      - name: Checkout POS Luckybathgrooming as disposable target
+      - name: Checkout POS as disposable target
         uses: actions/checkout@v4
         with:
           repository: denzumaru9/POS-LUCKYBATHGROOMING
@@ -38,12 +38,7 @@ jobs:
           path: pos-target
           persist-credentials: false
 
-      - name: Install CPU build dependencies
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y cmake build-essential git curl python3 python3-pip
-
-      - name: Install DW runner modules into disposable POS workspace
+      - name: Install actual DW runner modules
         run: |
           cp dw-runtime/gemini_runner.py pos-target/
           cp dw-runtime/engineering_memory.py dw-runtime/llm_provider.py dw-runtime/dw_context_engine.py pos-target/
@@ -52,137 +47,57 @@ jobs:
           cat > pos-target/roadmap_execution.json <<'JSON'
           {"schema_version":1,"active_phase":2,"authorized_phases":[2],"authorization":{"granted":false,"security_scope_authorized_phases":[]}}
           JSON
-          cd pos-target
-          git config user.name "DW Roadmap Trial"
-          git config user.email "dw-trial@users.noreply.github.com"
 
-      - name: Build llama.cpp CPU server once
-        run: |
-          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git llama.cpp
-          cmake -S llama.cpp -B llama.cpp/build -DCMAKE_BUILD_TYPE=Release -DGGML_NATIVE=OFF -DLLAMA_BUILD_SERVER=ON
-          cmake --build llama.cpp/build --config Release --target llama-server -j2
+      - name: Apply test-only readiness guard to disposable runner
+        run: python3 tesdw/scripts/apply_pos_preflight_guard.py
 
-      - name: Download and verify Qwen2.5 1.5B Q4_K_M once
-        run: |
-          mkdir -p models
-          curl -fL --retry 3 --retry-delay 2 -o models/qwen2.5-1.5b-instruct-q4_k_m.gguf https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
-          echo "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  models/qwen2.5-1.5b-instruct-q4_k_m.gguf" | sha256sum -c -
-
-      - name: Start one local Qwen inference server
-        run: |
-          llama.cpp/build/bin/llama-server -m models/qwen2.5-1.5b-instruct-q4_k_m.gguf -c 8192 --host 127.0.0.1 --port 8765 --parallel 1 -ngl 0 > /tmp/qwen-server.log 2>&1 &
-          echo $! > /tmp/qwen-server.pid
-          python3 - <<'PY'
-          import time
-          from urllib.request import urlopen
-          for _ in range(240):
-              try:
-                  if urlopen("http://127.0.0.1:8765/health", timeout=2).status == 200:
-                      print("QWEN_SERVER=READY")
-                      break
-              except Exception:
-                  time.sleep(1)
-          else:
-              raise SystemExit("Qwen server did not become ready")
-          PY
-
-      - name: Run roadmap Task 1 with DW on disposable POS repo
+      - name: Prove DW blocks before any model invocation
         working-directory: pos-target
         env:
-          DW_CODING_PROVIDER: local
-          DW_LOCAL_MODEL_URL: http://127.0.0.1:8765/v1/chat/completions
-          DW_LOCAL_MODEL: qwen2.5-1.5b-instruct
-          DW_LOCAL_TIMEOUT_SECONDS: '300'
-          DW_MAX_OUTPUT_TOKENS: '500'
-          DW_LOCAL_CONTEXT_CHARS: '6000'
-          DW_LOCAL_MEMORY_CHARS: '1500'
           DW_EXTERNAL_AI_ENABLED: 'false'
-          USER_TASK: "AUTO: Use ROADMAP.txt as the full product roadmap. Inspect the actual POS repository source, tests, and existing engineering-memory ledger. Select the highest-priority genuinely unfinished, safe implementation task in the roadmap, preferably foundational Phase 2/3 work if code exists. Implement one minimal useful change in existing tracked source and its relevant test. Do not merely edit roadmap/docs, invent missing code paths, or repeat completed features. Never touch credentials, secrets, deployment, production infrastructure, paid services, or external repositories. If no suitable tracked implementation target exists, report blocked. [DW_TASK_ID=pos-roadmap-task-01] [ROADMAP_PHASE=2]"
-        run: python3 gemini_runner.py
-
-      - name: Restart Qwen once to test recovery and continue
+          USER_TASK: "AUTO: Inspect the POS roadmap and select one safe unfinished implementation task. Do not invent files or edit documentation. If no tracked application source exists, record the exact blocker and stop before inference. [DW_TASK_ID=pos-roadmap-preflight-01] [ROADMAP_PHASE=2]"
         run: |
-          old_pid="$(cat /tmp/qwen-server.pid)"
-          kill "$old_pid"
-          for _ in $(seq 1 30); do if ! kill -0 "$old_pid" 2>/dev/null; then break; fi; sleep 1; done
-          llama.cpp/build/bin/llama-server -m models/qwen2.5-1.5b-instruct-q4_k_m.gguf -c 8192 --host 127.0.0.1 --port 8765 --parallel 1 -ngl 0 > /tmp/qwen-server-restarted.log 2>&1 &
-          echo $! > /tmp/qwen-server-restarted.pid
-          python3 - <<'PY'
-          import time
-          from urllib.request import urlopen
-          for _ in range(240):
-              try:
-                  if urlopen("http://127.0.0.1:8765/health", timeout=2).status == 200:
-                      print("QWEN_RESTART=PASS")
-                      break
-              except Exception:
-                  time.sleep(1)
-          else:
-              raise SystemExit("Qwen failed readiness after restart")
-          PY
+          set +e
+          python3 gemini_runner.py
+          result=$?
+          set -e
+          if [ "$result" -ne 2 ]; then
+            echo "Expected DW blocked exit code 2; received $result"
+            exit 1
+          fi
+          echo "DW_BLOCKED_EXIT=PASS"
 
-      - name: Run roadmap Task 2 in fresh DW process using persisted memory
-        working-directory: pos-target
-        env:
-          DW_CODING_PROVIDER: local
-          DW_LOCAL_MODEL_URL: http://127.0.0.1:8765/v1/chat/completions
-          DW_LOCAL_MODEL: qwen2.5-1.5b-instruct
-          DW_LOCAL_TIMEOUT_SECONDS: '300'
-          DW_MAX_OUTPUT_TOKENS: '500'
-          DW_LOCAL_CONTEXT_CHARS: '6000'
-          DW_LOCAL_MEMORY_CHARS: '1500'
-          DW_EXTERNAL_AI_ENABLED: 'false'
-          USER_TASK: "AUTO: Continue implementing the POS Luckybathgrooming roadmap from ROADMAP.txt. Read the durable engineering memory from Task 1, do not redo or overwrite it, and choose the next distinct unfinished safe implementation task. Modify existing tracked code and add/update relevant tests. Avoid docs-only edits and protected areas (secrets, credentials, deployment, production infrastructure, paid services). Report blocked if no real code task is available. [DW_TASK_ID=pos-roadmap-task-02] [ROADMAP_PHASE=2]"
-        run: python3 gemini_runner.py
-
-      - name: Run roadmap Task 3 in another fresh DW process using accumulated memory
-        working-directory: pos-target
-        env:
-          DW_CODING_PROVIDER: local
-          DW_LOCAL_MODEL_URL: http://127.0.0.1:8765/v1/chat/completions
-          DW_LOCAL_MODEL: qwen2.5-1.5b-instruct
-          DW_LOCAL_TIMEOUT_SECONDS: '300'
-          DW_MAX_OUTPUT_TOKENS: '500'
-          DW_LOCAL_CONTEXT_CHARS: '6000'
-          DW_LOCAL_MEMORY_CHARS: '1500'
-          DW_EXTERNAL_AI_ENABLED: 'false'
-          USER_TASK: "AUTO: Continue from the POS roadmap and accumulated engineering memory of Tasks 1 and 2. Select a third different, genuinely unfinished, safe implementation task in priority order. Preserve earlier changes; do not repeat completed work. Make a minimal change to existing tracked source with a relevant regression test. Do not touch secrets, credentials, deployment, production infrastructure, paid services, or external repositories. Stop blocked if no suitable implementation task exists. [DW_TASK_ID=pos-roadmap-task-03] [ROADMAP_PHASE=2]"
-        run: python3 gemini_runner.py
-
-      - name: Verify 3 durable task records and inspect actual POS patch
+      - name: Verify durable blocked ledger and zero inference attempts
         working-directory: pos-target
         run: |
           python3 - <<'PY'
           import json
           from pathlib import Path
-          ledger=json.loads(Path(".dw/engineering-memory.json").read_text())
-          records=ledger["records"]
-          assert len(records)==3, ledger
-          ids=["pos-roadmap-task-01","pos-roadmap-task-02","pos-roadmap-task-03"]
-          for record, task_id in zip(records, ids):
-              assert task_id in record["task"], record
-              assert record["status"]=="patch_generated", record
-              assert record["files"], record
-          print("THREE_TASK_MEMORY=PASS")
-          print("TASKS_DISTINCT=PASS")
-          for i,record in enumerate(records,1):
-              print(f"TASK_{i}_FILES="+",".join(record["files"]))
+          ledger = json.loads(Path(".dw/engineering-memory.json").read_text())
+          report = json.loads(Path(".dw/generation-blocked.json").read_text())
+          assert len(ledger["records"]) == 1, ledger
+          record = ledger["records"][0]
+          assert record["status"] == "blocked", record
+          assert "pos-roadmap-preflight-01" in record["task"], record
+          assert record["files"] == [], record
+          assert "no tracked in-scope implementation source" in record["feedback"].lower(), record
+          assert "pos-roadmap-preflight-01" in ledger["blocked_task_ids"], ledger
+          assert report["failure_category"] == "no_implementation_targets", report
+          assert report["generation_attempts"] == 0, report
+          assert report["provider"] == "not_invoked", report
+          print("PRE_INFERENCE_BLOCK=PASS")
+          print("DURABLE_BLOCKED_LEDGER=PASS")
+          print("MODEL_INVOCATIONS=0")
+          print("BLOCK_REASON=" + record["feedback"])
           PY
-          git diff --check
-          git status --short
-          git diff --stat
-          git diff --binary > /tmp/pos-roadmap-dw.patch
 
-      - name: Preserve DW roadmap run evidence
+      - name: Preserve preflight evidence
         if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: qwen-dw-pos-roadmap-3task-evidence
+          name: dw-pos-target-readiness-evidence
           path: |
             pos-target/.dw/engineering-memory.json
-            pos-target/ROADMAP.txt
-            /tmp/pos-roadmap-dw.patch
-            /tmp/qwen-server.log
-            /tmp/qwen-server-restarted.log
+            pos-target/.dw/generation-blocked.json
           if-no-files-found: ignore
           retention-days: 14
