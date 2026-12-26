@@ -105,7 +105,7 @@ jobs:
           from pathlib import Path
           source = Path("src/feature.py").read_text()
           assert "if not isinstance(value, str):" in source
-          assert "return value.lower().strip()" in source
+          assert "return value.strip().lower()" in source
           ledger = json.loads(Path(".dw/engineering-memory.json").read_text())
           latest = ledger["records"][-1]
           assert latest["status"] == "patch_generated"
