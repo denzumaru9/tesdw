@@ -1,0 +1,187 @@
+name: Qwen 1.5B DW Multi-Task Memory and Restart Acceptance
+
+on:
+  push:
+    branches:
+      - test/qwen15b-multitask-recovery
+
+permissions:
+  contents: read
+
+concurrency:
+  group: qwen15b-multitask-recovery
+  cancel-in-progress: false
+
+jobs:
+  multi-task-recovery:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Checkout experiment harness
+        uses: actions/checkout@v4
+        with:
+          path: tesdw
+          persist-credentials: false
+
+      - name: Checkout the actual DW repository as the disposable task target
+        uses: actions/checkout@v4
+        with:
+          repository: denzumaru9/dw
+          ref: main
+          path: dw-source
+          persist-credentials: false
+
+      - name: Install CPU build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential git curl
+
+      - name: Build llama.cpp CPU server
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git llama.cpp
+          cmake -S llama.cpp -B llama.cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF \
+            -DLLAMA_BUILD_SERVER=ON
+          cmake --build llama.cpp/build --config Release --target llama-server -j2
+
+      - name: Download and verify Qwen2.5 1.5B Q4_K_M
+        run: |
+          mkdir -p models
+          curl -fL --retry 3 --retry-delay 2 \
+            -o models/qwen2.5-1.5b-instruct-q4_k_m.gguf \
+            https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+          echo "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  models/qwen2.5-1.5b-instruct-q4_k_m.gguf" | sha256sum -c -
+
+      - name: Start Qwen local inference server
+        run: |
+          llama.cpp/build/bin/llama-server \
+            -m models/qwen2.5-1.5b-instruct-q4_k_m.gguf \
+            -c 8192 --host 127.0.0.1 --port 8765 --parallel 1 -ngl 0 \
+            > /tmp/qwen-server.log 2>&1 &
+          echo $! > /tmp/qwen-server.pid
+          python - <<'PY'
+          import time
+          from urllib.request import urlopen
+          for _ in range(240):
+              try:
+                  with urlopen("http://127.0.0.1:8765/health", timeout=2) as response:
+                      if response.status == 200:
+                          print("QWEN_SERVER=READY")
+                          break
+              except Exception:
+                  time.sleep(1)
+          else:
+              raise SystemExit("Qwen server failed readiness; inspect /tmp/qwen-server.log")
+          PY
+
+      - name: Run first bounded roadmap task on the real DW checkout
+        working-directory: dw-source
+        env:
+          DW_CODING_PROVIDER: local
+          DW_LOCAL_MODEL_URL: http://127.0.0.1:8765/v1/chat/completions
+          DW_LOCAL_MODEL: qwen2.5-1.5b-instruct
+          DW_LOCAL_TIMEOUT_SECONDS: '300'
+          DW_MAX_OUTPUT_TOKENS: '700'
+          DW_LOCAL_CONTEXT_CHARS: '12000'
+          DW_EXTERNAL_AI_ENABLED: 'false'
+          DW_SELF_MODIFICATION_APPROVAL: OWNER_APPROVED
+          DW_SELF_MODIFICATION_PATHS: dw_engine/*,tests/*
+          USER_TASK: "AUTO: Inspect ROADMAP.txt, roadmap_execution.json, current source, tests, and engineering memory. Work only on one genuinely unfinished implementation item in the currently active roadmap phase. Prefer a small, non-sensitive Phase 1 core-conversation deliverable. Do not repeat completed work. Do not touch authentication, authorization, identity, security, permissions, secrets, credentials, cryptography, CI, deployment, production, paid services, or external repositories. Make one minimal production-code patch and relevant regression test if needed. If no safe unfinished item exists, stop as blocked rather than inventing work. [DW_TASK_ID=phase-01-task-01] [ROADMAP_PHASE=1]"
+        run: python gemini_runner.py
+
+      - name: Verify first task was durably recorded
+        working-directory: dw-source
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          ledger = json.loads(Path(".dw/engineering-memory.json").read_text())
+          assert len(ledger["records"]) == 1, ledger
+          assert "[DW_TASK_ID=phase-01-task-01]" in ledger["records"][0]["task"]
+          assert ledger["records"][0]["status"] == "patch_generated"
+          assert ledger["records"][0]["files"], ledger
+          print("TASK_1_MEMORY=PASS")
+          print("TASK_1_FILES=" + ",".join(ledger["records"][0]["files"]))
+          PY
+
+      - name: Restart the local model runtime between tasks
+        run: |
+          old_pid="$(cat /tmp/qwen-server.pid)"
+          kill "$old_pid"
+          for _ in $(seq 1 30); do
+            if ! kill -0 "$old_pid" 2>/dev/null; then break; fi
+            sleep 1
+          done
+          llama.cpp/build/bin/llama-server \
+            -m models/qwen2.5-1.5b-instruct-q4_k_m.gguf \
+            -c 8192 --host 127.0.0.1 --port 8765 --parallel 1 -ngl 0 \
+            > /tmp/qwen-server-restarted.log 2>&1 &
+          echo $! > /tmp/qwen-server-restarted.pid
+          python - <<'PY'
+          import time
+          from urllib.request import urlopen
+          for _ in range(240):
+              try:
+                  with urlopen("http://127.0.0.1:8765/health", timeout=2) as response:
+                      if response.status == 200:
+                          print("QWEN_SERVER_RESTART=PASS")
+                          break
+              except Exception:
+                  time.sleep(1)
+          else:
+              raise SystemExit("Qwen server failed to recover after restart")
+          PY
+
+      - name: Run second roadmap task in a fresh DW runner process
+        working-directory: dw-source
+        env:
+          DW_CODING_PROVIDER: local
+          DW_LOCAL_MODEL_URL: http://127.0.0.1:8765/v1/chat/completions
+          DW_LOCAL_MODEL: qwen2.5-1.5b-instruct
+          DW_LOCAL_TIMEOUT_SECONDS: '300'
+          DW_MAX_OUTPUT_TOKENS: '700'
+          DW_LOCAL_CONTEXT_CHARS: '12000'
+          DW_EXTERNAL_AI_ENABLED: 'false'
+          DW_SELF_MODIFICATION_APPROVAL: OWNER_APPROVED
+          DW_SELF_MODIFICATION_PATHS: dw_engine/*,tests/*
+          USER_TASK: "AUTO: Continue the actual DW roadmap implementation using the durable engineering memory from the previous runner process. Read prior task outcomes and do not repeat or overwrite the first task. Select one different, genuinely unfinished, safe implementation item in the currently active roadmap phase. Do not touch authentication, authorization, identity, security, permissions, secrets, credentials, cryptography, CI, deployment, production, paid services, or external repositories. Make one minimal production-code patch and relevant regression test if needed. If no distinct safe unfinished item exists, stop as blocked rather than inventing work. [DW_TASK_ID=phase-01-task-02] [ROADMAP_PHASE=1]"
+        run: python gemini_runner.py
+
+      - name: Verify cross-process memory continuity and distinct tasks
+        working-directory: dw-source
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          ledger = json.loads(Path(".dw/engineering-memory.json").read_text())
+          records = ledger["records"]
+          assert len(records) == 2, ledger
+          assert "[DW_TASK_ID=phase-01-task-01]" in records[0]["task"]
+          assert "[DW_TASK_ID=phase-01-task-02]" in records[1]["task"]
+          assert all(item["status"] == "patch_generated" for item in records)
+          assert records[0]["files"] != records[1]["files"], records
+          print("MULTI_TASK_MEMORY=PASS")
+          print("TASKS_DISTINCT=PASS")
+          print("MEMORY_RECORDS=" + str(len(records)))
+          print("TASK_1_FILES=" + ",".join(records[0]["files"]))
+          print("TASK_2_FILES=" + ",".join(records[1]["files"]))
+          PY
+
+      - name: Run DW deterministic validation on the modified disposable DW checkout
+        working-directory: dw-source
+        run: |
+          python -m compileall -q .
+          python -m unittest discover -s tests -v
+
+      - name: Preserve multi-task and restart evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwen15b-dw-multitask-recovery-evidence
+          path: |
+            dw-source/.dw/engineering-memory.json
+            /tmp/qwen-server.log
+            /tmp/qwen-server-restarted.log
+          if-no-files-found: ignore
+          retention-days: 14
