@@ -110,3 +110,8 @@ The next layer has now been implemented only in the `tesdw` experiment branch:
 - A dedicated `runner-safe-bootstrap-integration` Actions job prepares a disposable source-bearing fixture, applies the overlay, and runs those acceptance tests.
 
 This is still an experiment-only overlay, not an official DW change and not a Qwen run. The job was just added; its CI result has not yet been verified. If the overlay fails its exact-source assertions or the acceptance tests fail, the Qwen workflow remains paused. The official DW and POS repositories remain untouched, and PR #4 remains Draft.
+### Final patch-construction coverage refinement
+
+The disposable integration acceptance test now calls the copied runner's own `build_file_patches()` helper (also used by the runner's main execution path), asserts that an authorized new file receives `NEW_FILE_PRECONDITION`, and passes those exact generated patches into DW's `execute_task_patches()`. This replaces the earlier test's manually assembled `FilePatch`, so the create-only precondition is now covered at the runner patch-construction boundary as well.
+
+Static source matching was replayed sequentially against the current official DW `main` `gemini_runner.py`: all nine overlay replacement anchors matched exactly once in sequence. This is a source-compatibility check, not execution. The latest branch head still has no corresponding Actions run, so runtime integration remains unverified and Qwen remains paused.
