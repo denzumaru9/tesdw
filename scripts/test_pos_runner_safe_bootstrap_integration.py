@@ -59,9 +59,10 @@ def test_integrated_create():
         check(runner.has_real_changes(changes, tracked, root=root), "new implementation not counted as a real change")
         task = Task(id="bootstrap-integration", title="Create pre-authorized service implementation",
                     allowed_paths=(GRANT,), risk="normal")
-        execute_task_patches(root, task, [
-            FilePatch(GRANT, NEW_FILE_PRECONDITION, body)
-        ])
+        patches = runner.build_file_patches(changes, tracked, root=root)
+        check(len(patches) == 1 and patches[0].expected_sha256 == NEW_FILE_PRECONDITION,
+              "runner final patch builder did not use the create-only precondition")
+        execute_task_patches(root, task, patches)
         check((root / GRANT).read_text(encoding="utf-8") == body, "DW patch engine did not create the new source")
         print("INTEGRATED_CANDIDATE_TO_PATCH=PASS")
     finally:
