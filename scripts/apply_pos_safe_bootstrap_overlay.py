@@ -204,5 +204,21 @@ replace_once(
     "new-file patch precondition",
 )
 
+replace_once(
+'''    last_error = "No provider response."
+''',
+'''    if bootstrap_targets:
+        prompt += (
+            "\\nSAFE BOOTSTRAP GRANT (immutable workflow authorization): "
+            + ", ".join(bootstrap_targets)
+            + ". You may create only one of these exact new files using the full-file changes format. "
+            + "Do not invent another path, create directories, overwrite an existing path, or widen this grant. "
+            + "All existing-file edits remain subject to the normal tracked-file rules.\\n"
+        )
+    last_error = "No provider response."
+''',
+    "bootstrap prompt contract",
+)
+
 runner.write_text(source, encoding="utf-8")
 print("DW_SAFE_BOOTSTRAP_RUNNER_OVERLAY=APPLIED")
