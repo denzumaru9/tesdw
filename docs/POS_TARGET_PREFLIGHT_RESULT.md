@@ -4,6 +4,8 @@
 
 **PASS: the copied DW runner stops before inference when the selected repository has no tracked implementation source.**
 
+**Additional CI validation PASS (2026-12-26):** GitHub Actions run #7 completed successfully with all three jobs green: `target-readiness`, `safe-bootstrap-policy`, and `runner-safe-bootstrap-integration`. Run: https://github.com/denzumaru9/tesdw/actions/runs/51940407705. This validates the test-only overlay and disposable fixture integration against DW `main`; it does not mean the production DW runner has been modified.
+
 GitHub Actions run: https://github.com/denzumaru9/tesdw/actions/runs/51919395785  
 Run ID: `51919395785`  
 Test branch: `test/qwen-pos-roadmap-autonomous`  
@@ -95,7 +97,7 @@ Local acceptance run against source snapshots fetched from DW `main`:
 - Injected second-file write failure rolled back the first created file; no partial files remained.
 - Output: `SAFE_BOOTSTRAP_ACCEPTANCE=PASS`.
 
-**Important limitation:** this is a policy/patch-engine prototype, not an integration into `gemini_runner.py`. The runner's candidate normalization, target selection, tracked-file gate, locality check, and final patch construction still need a coordinated test-only overlay before the Qwen workflow can use new-file creation. The GitHub Actions workflow job has been added, but no Actions run for the latest experiment head was returned by the GitHub run lookup, so the 11-test result above is reported as a local acceptance run, not a CI pass.
+**Important limitation:** this is a policy/patch-engine prototype, not an integration into `gemini_runner.py`. The runner's candidate normalization, target selection, tracked-file gate, locality check, and final patch construction still need a coordinated test-only overlay before the Qwen workflow can use new-file creation. The GitHub Actions safe-bootstrap-policy job subsequently passed in run #7 (see the result section above).
 
 The Qwen multi-task run remains paused. No official DW or POS repository was modified, and PR #4 remains Draft.
 
@@ -109,9 +111,9 @@ The next layer has now been implemented only in the `tesdw` experiment branch:
 - `scripts/test_pos_runner_safe_bootstrap_integration.py` exercises the copied runner's candidate validator through the actual DW atomic patch engine. It checks authorized creation, undeclared-path rejection, existing tracked-file edits, missing-parent/sensitive-path rejection, and the no-overwrite precondition.
 - A dedicated `runner-safe-bootstrap-integration` Actions job prepares a disposable source-bearing fixture, applies the overlay, and runs those acceptance tests.
 
-This is still an experiment-only overlay, not an official DW change and not a Qwen run. The job was just added; its CI result has not yet been verified. If the overlay fails its exact-source assertions or the acceptance tests fail, the Qwen workflow remains paused. The official DW and POS repositories remain untouched, and PR #4 remains Draft.
+This remains an experiment-only overlay, not an official DW change and not a Qwen run. All three CI jobs passed in run #7, including exact-source overlay application and runner-to-atomic-patch acceptance. The official DW and POS repositories remain untouched, and PR #4 remains Draft.
 ### Final patch-construction coverage refinement
 
 The disposable integration acceptance test now calls the copied runner's own `build_file_patches()` helper (also used by the runner's main execution path), asserts that an authorized new file receives `NEW_FILE_PRECONDITION`, and passes those exact generated patches into DW's `execute_task_patches()`. This replaces the earlier test's manually assembled `FilePatch`, so the create-only precondition is now covered at the runner patch-construction boundary as well.
 
-Static source matching was replayed sequentially against the current official DW `main` `gemini_runner.py`: all nine overlay replacement anchors matched exactly once in sequence. This is a source-compatibility check, not execution. The latest branch head still has no corresponding Actions run, so runtime integration remains unverified and Qwen remains paused.
+Static source matching was replayed sequentially against the current official DW `main` `gemini_runner.py`: all nine overlay replacement anchors matched exactly once in sequence. This is a source-compatibility check, not execution. GitHub Actions run #7 subsequently executed this integration test successfully. The disposable runner integration acceptance is now CI-verified; production DW remains unchanged and Qwen remains paused because the POS target still has no tracked application source.
