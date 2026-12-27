@@ -142,6 +142,8 @@ jobs:
           ref: main
           path: pos-target
           persist-credentials: false
+      - name: Copy the tesdw roadmap into the disposable target
+        run: cp tesdw/roadmaps/POS_LUCKYBATHGROOMING_ROADMAP.md pos-target/ROADMAP_TESDW.md
       - name: Set up JDK 17
         uses: actions/setup-java@v5
         with:
@@ -256,7 +258,6 @@ jobs:
             com.luckybathgrooming.pos.DashboardNavigationTest \
             com.luckybathgrooming.pos.data.local.FinanceEntryMigrationTest
           run_phase 11 "Backup and restore" 
-          run_phase 12 "Final acceptance, full unit suite and debug APK" 
           echo "::group::Phase 12 — full regression and APK build"
           gradle --no-daemon testDebugUnitTest assembleDebug
           rc=$?
