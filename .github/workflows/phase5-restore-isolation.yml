@@ -23,6 +23,8 @@ jobs:
           repository: denzumaru9/dw
           ref: phase5/crypto-mek-backup-implementation
           path: dw-source
+      - name: Record exact DW implementation revision
+        run: git -C dw-source rev-parse HEAD
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
