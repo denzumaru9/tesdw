@@ -40,7 +40,7 @@ jobs:
           from pathlib import Path
           root = Path("pos-target")
           roadmap = (root / "ROADMAP_TESDW.md").read_text(encoding="utf-8")
-          phases = [int(value) for value in re.findall(r"^## Tahap (\\d+)", roadmap, re.M)]
+          phases = [int(value) for value in re.findall(r"^## Tahap (\d+)", roadmap, re.M)]
           assert phases == list(range(13)), phases
           tracked = subprocess.check_output(["git", "ls-files"], cwd=root, text=True).splitlines()
           sources = [p for p in tracked if p.startswith("app/src/main/") and p.endswith((".kt", ".java"))]
@@ -202,7 +202,7 @@ jobs:
           import re
           from pathlib import Path
           text = Path("ROADMAP_TESDW.md").read_text(encoding="utf-8")
-          phases = [int(x) for x in re.findall(r"^## Tahap (\\d+)", text, re.M)]
+          phases = [int(x) for x in re.findall(r"^## Tahap (\d+)", text, re.M)]
           assert phases == list(range(13)), phases
           for name in ("README.md", "ROADMAP.md", "RULES.md", "COMMANDS.md", "PROJECT_WORK_RULES.md"):
               assert Path(name).is_file(), name
