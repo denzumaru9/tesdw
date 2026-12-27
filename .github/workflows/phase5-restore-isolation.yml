@@ -4,6 +4,7 @@ on:
   push:
     branches:
       - test/phase5-restore-isolation
+      - test/phase5-backup-boundary-acceptance
   pull_request:
     branches:
       - main
