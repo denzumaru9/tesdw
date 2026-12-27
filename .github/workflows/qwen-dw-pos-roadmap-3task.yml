@@ -290,7 +290,7 @@ jobs:
         uses: actions/checkout@v4
         with:
           repository: denzumaru9/dw
-          ref: main
+          ref: fix/roadmap-tahap-heading-support
           path: dw-runtime
           persist-credentials: false
       - name: Checkout POS main as disposable task target
@@ -404,6 +404,31 @@ jobs:
           else:
               raise SystemExit("Qwen local server did not become ready")
           PY
+      - name: Verify DW resolves the tesdw Phase 6 roadmap context
+        id: roadmap_context
+        if: always()
+        continue-on-error: true
+        working-directory: pos-target
+        env:
+          USER_TASK: "AUTO: Repair the deliberately seeded Phase 6 regression in exactly this existing file: app/src/main/java/com/luckybathgrooming/pos/domain/BoardingDurationCalculator.kt. The official roadmap rule is: every completed 24-hour block is one billable day; a remaining duration of 6 hours or more adds one day; a remainder below 6 hours adds none. [DW_TASK_ID=pos-phase-06-boarding-threshold-repair] [ROADMAP_PHASE=6]"
+        run: |
+          python3 - <<'PY'
+          import json
+          import os
+          from pathlib import Path
+          from dw_context_engine import build_roadmap_context
+          state = json.loads(Path("roadmap_execution.json").read_text(encoding="utf-8"))
+          roadmap = Path("ROADMAP.txt").read_text(encoding="utf-8")
+          context = build_roadmap_context(os.environ["USER_TASK"], roadmap, state)
+          assert context["phase"] == 6, context
+          assert context["official_phase_name"] == "Modul item penitipan", context
+          assert context["roadmap_available"], context
+          assert 6 in context["authorized_phases"], context
+          assert any("6 jam" in item.lower() for item in context["phase_work_items"]), context
+          print("DW_TESDW_ROADMAP_CONTEXT=PASS")
+          print("OFFICIAL_PHASE=" + context["official_phase_name"])
+          print("PHASE_WORK_ITEMS=" + str(len(context["phase_work_items"])))
+          PY
       - name: Prove seeded Phase 6 test fails before DW repair
         id: baseline_test
         if: always()
@@ -508,6 +533,7 @@ jobs:
       - name: Aggregate real inference and repair outcomes
         if: always()
         env:
+          ROADMAP_CONTEXT: ${{ steps.roadmap_context.outcome }}
           INFERENCE: ${{ steps.inference.outcome }}
           RUNNER: ${{ steps.dw_runner.outcome }}
           PATCH: ${{ steps.verify_patch.outcome }}
@@ -518,13 +544,14 @@ jobs:
             echo "## DW real local inference — POS Phase 6"
             echo "| Check | Result |"
             echo "|---|---|"
+            echo "| DW roadmap phase context | ${ROADMAP_CONTEXT} |"
             echo "| Real Qwen inference through DW provider | ${INFERENCE} |"
             echo "| DW roadmap task execution | ${RUNNER} |"
             echo "| Exact patch scope and rule restoration | ${PATCH} |"
             echo "| Phase 6 unit tests after repair | ${PHASE6_TEST} |"
             echo "| Full POS tests and debug APK build | ${FULL_ACCEPTANCE} |"
           } >> "$GITHUB_STEP_SUMMARY"
-          for result in "$INFERENCE" "$RUNNER" "$PATCH" "$PHASE6_TEST" "$FULL_ACCEPTANCE"; do
+          for result in "$ROADMAP_CONTEXT" "$INFERENCE" "$RUNNER" "$PATCH" "$PHASE6_TEST" "$FULL_ACCEPTANCE"; do
             if [ "$result" != "success" ]; then exit 1; fi
           done
 
