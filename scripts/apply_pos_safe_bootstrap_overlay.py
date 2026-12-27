@@ -12,11 +12,19 @@ def replace_once(old: str, new: str, label: str) -> None:
         raise SystemExit(f"Refusing ambiguous safe-bootstrap overlay at {label}: expected 1 match, found {count}")
     source = source.replace(old, new, 1)
 
-replace_once(
-    "from dw_engine.patches import FilePatch, sha256_text",
-    "from dw_engine.patches import FilePatch, sha256_text, NEW_FILE_PRECONDITION",
-    "patch-engine import",
-)
+# Current DW main already imports NEW_FILE_PRECONDITION; older snapshots did not.
+current_import = "from dw_engine.patches import FilePatch, NEW_FILE_PRECONDITION, sha256_text"
+legacy_import = "from dw_engine.patches import FilePatch, sha256_text"
+if source.count(current_import) == 1:
+    pass
+elif source.count(legacy_import) == 1:
+    replace_once(
+        legacy_import,
+        current_import,
+        "patch-engine import",
+    )
+else:
+    raise SystemExit("Refusing ambiguous safe-bootstrap overlay at patch-engine import")
 
 replace_once(
 '''def _safe_existing_source(root, name):
