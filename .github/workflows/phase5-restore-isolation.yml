@@ -5,6 +5,7 @@ on:
     branches:
       - test/phase5-restore-isolation
       - test/phase5-backup-boundary-acceptance
+      - test/phase5-journal-restore
   pull_request:
     branches:
       - main
