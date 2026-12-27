@@ -1,0 +1,32 @@
+#!/usr/bin/env python3
+"""Deterministic loopback-only OpenAI-compatible stub for runner integration tests."""
+import json
+from http.server import BaseHTTPRequestHandler, HTTPServer
+
+RESPONSE = {
+    "summary": "Normalizes names by trimming surrounding whitespace and converting letters to lowercase.",
+    "edits": [{
+        "path": "src/feature.py",
+        "old": "def normalize_name(value):\n    return value\n",
+        "new": "def normalize_name(value):\n    if not isinstance(value, str):\n        return ''\n    return value.lower().strip()\n"
+    }]
+}
+
+class Handler(BaseHTTPRequestHandler):
+    def do_POST(self):
+        length = int(self.headers.get("Content-Length", "0"))
+        self.rfile.read(length)
+        body = json.dumps({
+            "choices": [{"message": {"content": json.dumps(RESPONSE)}}]
+        }).encode("utf-8")
+        self.send_response(200)
+        self.send_header("Content-Type", "application/json")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def log_message(self, *_args):
+        pass
+
+if __name__ == "__main__":
+    HTTPServer(("127.0.0.1", 8765), Handler).serve_forever()

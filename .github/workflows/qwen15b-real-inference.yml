@@ -1,0 +1,152 @@
+name: Qwen 1.5B Real Local Inference Acceptance
+
+on:
+  push:
+    branches:
+      - test/qwen15b-dw-validator
+  pull_request:
+    branches:
+      - main
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  qwen-real-inference:
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    steps:
+      - name: Checkout tesdw fixture
+        uses: actions/checkout@v4
+        with:
+          path: tesdw
+
+      - name: Checkout DW source
+        uses: actions/checkout@v4
+        with:
+          repository: denzumaru9/dw
+          ref: main
+          path: dw-source
+
+      - name: Install build dependencies
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y cmake build-essential git curl
+
+      - name: Build llama.cpp server (CPU)
+        run: |
+          git clone --depth 1 https://github.com/ggml-org/llama.cpp.git llama.cpp
+          cmake -S llama.cpp -B llama.cpp/build \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DGGML_NATIVE=OFF \
+            -DLLAMA_BUILD_SERVER=ON
+          cmake --build llama.cpp/build --config Release --target llama-server -j2
+
+      - name: Download and verify Qwen2.5 1.5B Q4_K_M
+        run: |
+          mkdir -p models
+          curl -fL --retry 3 --retry-delay 2 \
+            -o models/qwen2.5-1.5b-instruct-q4_k_m.gguf \
+            https://huggingface.co/Qwen/Qwen2.5-1.5B-Instruct-GGUF/resolve/main/qwen2.5-1.5b-instruct-q4_k_m.gguf
+          echo "6a1a2eb6d15622bf3c96857206351ba97e1af16c30d7a74ee38970e434e9407e  models/qwen2.5-1.5b-instruct-q4_k_m.gguf" | sha256sum -c -
+
+      - name: Create isolated git target
+        run: |
+          mkdir runner-target
+          cp -R tesdw/runner-fixture/. runner-target/
+          git -C runner-target init -q
+          git -C runner-target config user.name "DW Qwen Acceptance"
+          git -C runner-target config user.email "dw-qwen-acceptance@example.invalid"
+          git -C runner-target add .
+          git -C runner-target commit -qm "fixture baseline"
+
+      - name: Start actual Qwen local inference server
+        run: |
+          llama.cpp/build/bin/llama-server \
+            -m models/qwen2.5-1.5b-instruct-q4_k_m.gguf \
+            -c 8192 --host 127.0.0.1 --port 8765 --parallel 1 -ngl 0 \
+            > /tmp/qwen-server.log 2>&1 &
+          echo $! > /tmp/qwen-server.pid
+          python - <<'PY'
+          import time
+          from urllib.request import urlopen
+          for _ in range(180):
+              try:
+                  with urlopen("http://127.0.0.1:8765/health", timeout=2) as response:
+                      if response.status == 200:
+                          print("QWEN_SERVER=READY")
+                          break
+              except Exception:
+                  time.sleep(1)
+          else:
+              raise SystemExit("Qwen server did not become healthy; see server log artifact")
+          PY
+
+      - name: Run DW coding runner against real Qwen 1.5B
+        working-directory: runner-target
+        env:
+          PYTHONPATH: ${{ github.workspace }}/dw-source
+          DW_CODING_PROVIDER: local
+          DW_LOCAL_MODEL_URL: http://127.0.0.1:8765/v1/chat/completions
+          DW_LOCAL_MODEL: qwen2.5-1.5b-instruct
+          DW_LOCAL_TIMEOUT_SECONDS: '300'
+          DW_MAX_OUTPUT_TOKENS: '700'
+          DW_LOCAL_CONTEXT_CHARS: '12000'
+          DW_EXTERNAL_AI_ENABLED: 'false'
+          USER_TASK: "Modify only src/feature.py and only the body of normalize_name(value). Required behavior: normalize_name(None) == ''; normalize_name(123) == ''; normalize_name('  Alice  ') == 'alice'; normalize_name(' BOB ') == 'bob'. Implement the string case with exactly: return value.strip().lower() after the non-string guard. Implement the non-string guard as: if not isinstance(value, str): return ''. Preserve the function name and signature. Do not edit any other file. [DW_TASK_ID=qwen15b-real-inference]"
+        run: python "${{ github.workspace }}/dw-source/gemini_runner.py"
+
+      - name: Verify model-generated patch and ledger
+        working-directory: runner-target
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          source = Path("src/feature.py").read_text()
+          assert "if not isinstance(value, str):" in source
+          assert "return value.strip().lower()" in source
+          ledger = json.loads(Path(".dw/engineering-memory.json").read_text())
+          latest = ledger["records"][-1]
+          assert latest["status"] == "patch_generated"
+          assert latest["files"] == ["src/feature.py"]
+          print("REAL_QWEN_PATCH=PASS")
+          print("ENGINEERING_MEMORY=PASS")
+          print("LEDGER_STATUS=patch_generated")
+          PY
+
+      - name: Run functional acceptance tests
+        working-directory: runner-target
+        run: python -m unittest discover -s tests -v
+
+      - name: Run DW deterministic validator
+        run: |
+          python dw-source/local_coding_engine.py \
+            --root runner-target \
+            --validate \
+            --output runner-target/dw-acceptance-report.json
+
+      - name: Verify ledger is not falsely marked accepted
+        working-directory: runner-target
+        run: |
+          python - <<'PY'
+          import json
+          from pathlib import Path
+          ledger = json.loads(Path(".dw/engineering-memory.json").read_text())
+          assert ledger["records"][-1]["status"] == "patch_generated"
+          report = json.loads(Path("dw-acceptance-report.json").read_text())
+          assert report["acceptance"]["verdict"] == "PASS"
+          print("VALIDATOR=PASS")
+          print("LEDGER_NOT_FORGED=PASS")
+          PY
+
+      - name: Upload Qwen and DW acceptance evidence
+        if: always()
+        uses: actions/upload-artifact@v4
+        with:
+          name: qwen15b-real-inference-evidence
+          path: |
+            runner-target/.dw/engineering-memory.json
+            runner-target/dw-acceptance-report.json
+            /tmp/qwen-server.log
+          if-no-files-found: ignore
