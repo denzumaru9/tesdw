@@ -2,6 +2,7 @@
 """Acceptance tests for the integrated disposable gemini_runner bootstrap path."""
 from __future__ import annotations
 
+import json
 import os
 import subprocess
 import sys
@@ -16,7 +17,7 @@ from dw_engine.execution import ExecutionDenied, execute_task_patches
 from dw_engine.patches import FilePatch, NEW_FILE_PRECONDITION
 
 GRANT = "app/src/new_service.py"
-os.environ["DW_BOOTSTRAP_ALLOWED_PATHS"] = GRANT
+os.environ["DW_BOOTSTRAP_ALLOWED_PATHS"] = json.dumps([GRANT])
 
 
 def check(condition, message):
@@ -49,17 +50,20 @@ def test_integrated_create():
     temp, root, tracked = init_fixture()
     try:
         body = "def create_service(name):\n    return {'name': name}\n"
+        grants, error = runner.parse_bootstrap_allowed_paths(os.environ["DW_BOOTSTRAP_ALLOWED_PATHS"], root)
+        check(error is None and grants == frozenset({GRANT}), f"exact grant parsing failed: {error}")
         changes, error = runner.inspect_candidate(
             candidate(GRANT, body), tracked, root=root,
             task="Implement the assigned service entry point",
             allowed_targets={GRANT},
+            allowed_new_paths=grants,
         )
         check(error is None, f"integrated candidate rejected: {error}")
         check(changes == [{"path": GRANT, "content": body}], "normalized create differs")
-        check(runner.has_real_changes(changes, tracked, root=root), "new implementation not counted as a real change")
+        check(runner.has_real_changes(changes, tracked, root=root, allowed_new_paths=grants), "new implementation not counted as a real change")
         task = Task(id="bootstrap-integration", title="Create pre-authorized service implementation",
                     allowed_paths=(GRANT,), risk="normal")
-        patches = runner.build_file_patches(changes, tracked, root=root)
+        patches = runner.build_file_patches(changes, tracked, root=root, authorized_new_paths=grants)
         check(len(patches) == 1 and patches[0].expected_sha256 == NEW_FILE_PRECONDITION,
               "runner final patch builder did not use the create-only precondition")
         execute_task_patches(root, task, patches)
@@ -76,6 +80,7 @@ def test_undeclared_path_rejected():
             candidate("app/src/other.py", "def other():\n    return 2\n"),
             tracked, root=root, task="Implement another service",
             allowed_targets={"app/src/other.py"},
+            allowed_new_paths=(GRANT,),
         )
         check(changes is None and error, "undeclared path unexpectedly accepted")
         print("UNDECLARED_CREATE_DENIED=PASS")
@@ -101,11 +106,12 @@ def test_existing_path_still_uses_tracked_edit_rules():
 def test_missing_parent_and_sensitive_grants_rejected():
     temp, root, tracked = init_fixture()
     try:
-        os.environ["DW_BOOTSTRAP_ALLOWED_PATHS"] = "app/missing/new.py"
-        check(not runner.allowed("app/missing/new.py", root=root), "missing parent accepted")
-        os.environ["DW_BOOTSTRAP_ALLOWED_PATHS"] = "app/secrets/new.py"
-        check(not runner.allowed("app/secrets/new.py", root=root), "sensitive path accepted")
-        os.environ["DW_BOOTSTRAP_ALLOWED_PATHS"] = GRANT
+        missing = "app/missing/new.py"
+        check(not runner.allowed_new(missing, root=root, authorized_new_paths=(missing,)), "missing parent accepted")
+        (root / "app/secrets").mkdir(parents=True)
+        sensitive = "app/secrets/new.py"
+        check(not runner.allowed_new(sensitive, root=root, authorized_new_paths=(sensitive,)), "sensitive path accepted")
+        os.environ["DW_BOOTSTRAP_ALLOWED_PATHS"] = json.dumps([GRANT])
         print("MISSING_PARENT_AND_SENSITIVE_PATH_DENIED=PASS")
     finally:
         temp.cleanup()
