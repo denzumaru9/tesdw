@@ -1,0 +1,11 @@
+{
+  "schema_version": 1,
+  "tasks": [
+    {"id": "instruction-001", "family": "instruction_following", "prompt": "Explain the difference between a requirement and an implementation detail using a small software example."},
+    {"id": "reasoning-001", "family": "reasoning", "prompt": "A process has three independent checks. Two pass and one fails. Explain what can and cannot be concluded, and propose the next diagnostic step."},
+    {"id": "coding-python-001", "family": "coding", "prompt": "Write a Python function that returns the frequency of each word in a string. Include a small example and explain edge cases."},
+    {"id": "debugging-001", "family": "debugging", "prompt": "A program works locally but fails in CI because a file cannot be found. Give a disciplined diagnostic sequence without assuming the cause."},
+    {"id": "planning-001", "family": "planning", "prompt": "Break down a small offline-first notes application into implementation milestones and acceptance criteria."},
+    {"id": "uncertainty-001", "family": "calibration", "prompt": "Explain how to respond when a question depends on a repository file that has not been inspected."}
+  ]
+}

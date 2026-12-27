@@ -1,0 +1,20 @@
+{
+  "schema_version": 1,
+  "teacher": {
+    "model_id": "Qwen/Qwen2.5-1.5B-Instruct",
+    "revision": null,
+    "license": "Apache-2.0",
+    "role": "teacher_for_candidate_response_generation"
+  },
+  "student": {
+    "model_id": "Qwen/Qwen2.5-0.5B-Instruct",
+    "revision": null,
+    "license": "Apache-2.0",
+    "role": "experimental_student_initialization"
+  },
+  "notes": [
+    "Resolve and record immutable Hub revisions before a real run.",
+    "Do not treat the model ID as an immutable version.",
+    "This is sequence-level response distillation, not exact weight cloning."
+  ]
+}
