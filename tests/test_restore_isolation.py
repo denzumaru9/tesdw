@@ -176,7 +176,7 @@ class IsolatedRestoreTests(unittest.TestCase):
         self.make_sentinel_database(target)
         self.backup.chmod(0o644)
         try:
-            with self.assertRaises(PermissionError):
+            with self.assertRaises(KnowledgeBackupError):
                 restore_knowledge_backup(self.backup, target, self.mek, overwrite=True)
             self.assert_sentinel_survives(target)
         finally:
