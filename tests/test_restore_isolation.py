@@ -185,3 +185,96 @@ class IsolatedRestoreTests(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+
+
+class IsolatedEngineeringJournalRestoreTests(unittest.TestCase):
+    """Exercise the existing journal snapshot restore path with synthetic data only."""
+
+    def setUp(self):
+        import base64
+        import gzip
+        from unittest.mock import patch
+        from dw_engine.github_memory import _checkpoint
+        from dw_engine.memory import EngineeringMemory
+
+        self.base64 = base64
+        self.gzip = gzip
+        self.patch = patch
+        self.checkpoint = _checkpoint
+        self.EngineeringMemory = EngineeringMemory
+        self.temp = tempfile.TemporaryDirectory(prefix="tesdw-journal-restore-")
+        self.addCleanup(self.temp.cleanup)
+        self.root = Path(self.temp.name)
+        self.root.chmod(0o700)
+        self.source = self.root / "source-journal.sqlite"
+        self.target = self.root / "restored-journal.sqlite"
+        memory = self.EngineeringMemory(self.source)
+        memory.append("tesdw.synthetic.created", {"marker": "TESDW-JOURNAL-ALPHA"})
+        memory.append("tesdw.synthetic.updated", {"marker": "TESDW-JOURNAL-BETA"})
+        self.packed = self.checkpoint(self.source)
+
+    def restore_with_snapshot(self, packed):
+        from dw_engine.github_memory import restore
+
+        with self.patch("dw_engine.github_memory._context", return_value=(
+            "denzumaru9/tesdw", "synthetic-token-not-used", "https://api.github.com"
+        )), self.patch("dw_engine.github_memory._request", side_effect=[
+            (200, {"private": True}),
+            (200, {
+                "content": self.base64.b64encode(packed).decode("ascii"),
+                "sha": "synthetic-blob-sha",
+            }),
+        ]):
+            return restore(self.target)
+
+    def test_verified_journal_snapshot_restores_to_new_dummy_database(self):
+        result = self.restore_with_snapshot(self.packed)
+        self.assertTrue(result["restored"])
+        self.assertEqual(2, result["events"])
+        self.assertEqual("synthetic-blob-sha", result["blob_sha"])
+        restored = self.EngineeringMemory(self.target)
+        self.assertEqual(2, restored.verify())
+        events = restored.events_page(after_seq=0, limit=10)
+        self.assertEqual(
+            ["TESDW-JOURNAL-ALPHA", "TESDW-JOURNAL-BETA"],
+            [event["payload"]["marker"] for event in events],
+        )
+
+    def test_invalid_hash_chain_snapshot_preserves_existing_dummy_target(self):
+        from dw_engine.memory import MemoryIntegrityError
+
+        corrupt_sqlite = self.root / "corrupt-chain.sqlite"
+        corrupt_sqlite.write_bytes(self.gzip.decompress(self.packed))
+        with sqlite3.connect(corrupt_sqlite) as db:
+            db.execute(
+                "UPDATE events SET payload=? WHERE seq=1",
+                ('{"marker":"TAMPERED-SYNTHETIC-EVENT"}',),
+            )
+        corrupt_snapshot = self.gzip.compress(corrupt_sqlite.read_bytes(), mtime=0)
+
+        sentinel = self.EngineeringMemory(self.target)
+        sentinel.append("tesdw.sentinel", {"marker": "TARGET-MUST-SURVIVE"})
+        with self.assertRaises(MemoryIntegrityError):
+            self.restore_with_snapshot(corrupt_snapshot)
+
+        preserved = self.EngineeringMemory(self.target)
+        self.assertEqual(1, preserved.verify())
+        self.assertEqual(
+            "TARGET-MUST-SURVIVE",
+            preserved.events_page(after_seq=0, limit=10)[0]["payload"]["marker"],
+        )
+
+    def test_malformed_compressed_snapshot_preserves_existing_dummy_target(self):
+        from dw_engine.github_memory import DurableMemoryError
+
+        sentinel = self.EngineeringMemory(self.target)
+        sentinel.append("tesdw.sentinel", {"marker": "TARGET-MUST-SURVIVE"})
+        with self.assertRaises(DurableMemoryError):
+            self.restore_with_snapshot(b"not-a-gzip-snapshot")
+
+        preserved = self.EngineeringMemory(self.target)
+        self.assertEqual(1, preserved.verify())
+        self.assertEqual(
+            "TARGET-MUST-SURVIVE",
+            preserved.events_page(after_seq=0, limit=10)[0]["payload"]["marker"],
+        )
