@@ -36,3 +36,7 @@ jobs:
         env:
           PYTHONPATH: ${{ github.workspace }}/dw-source
         run: python -m unittest tests.test_restore_isolation -v
+      - name: Run synthetic journal persistence and integrity recovery tests
+        env:
+          PYTHONPATH: ${{ github.workspace }}/dw-source
+        run: python -m unittest tests.test_journal_recovery -v
