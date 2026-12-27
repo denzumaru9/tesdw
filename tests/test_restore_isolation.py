@@ -1,14 +1,18 @@
 """Restore safety acceptance using disposable synthetic SQLite files only."""
+import os
 import sqlite3
+import stat
 import tempfile
 import unittest
 from pathlib import Path
 
 from dw_engine.knowledge_backup import (
+    MAGIC,
     KnowledgeBackupError,
     create_knowledge_backup,
     restore_knowledge_backup,
 )
+from dw_engine.knowledge_key import load_runtime_mek
 
 
 class IsolatedRestoreTests(unittest.TestCase):
@@ -38,6 +42,37 @@ class IsolatedRestoreTests(unittest.TestCase):
             db.execute("CREATE TABLE sentinel (value TEXT NOT NULL)")
             db.execute("INSERT INTO sentinel VALUES('must-survive-until-explicit-overwrite')")
         path.chmod(0o600)
+
+
+    def test_backup_is_encrypted_private_and_never_overwritten(self):
+        blob = self.backup.read_bytes()
+        self.assertTrue(blob.startswith(MAGIC))
+        self.assertNotIn(b"tesdw-fixture-alpha", blob)
+        self.assertNotIn(b"tesdw-fixture-beta", blob)
+        self.assertEqual(0o600, stat.S_IMODE(self.backup.stat().st_mode))
+        self.assertEqual(0o700, stat.S_IMODE(self.root.stat().st_mode))
+        with self.assertRaises(FileExistsError):
+            create_knowledge_backup(self.source, self.backup, self.mek)
+
+    def test_owner_local_runtime_mek_file_loads_without_exposing_key(self):
+        mek_path = self.root / "runtime" / "knowledge.mek"
+        mek_path.parent.mkdir(mode=0o700)
+        mek_path.parent.chmod(0o700)
+        expected = bytes(range(32, 64))
+        mek_path.write_bytes(expected)
+        mek_path.chmod(0o600)
+        previous = os.environ.get("DW_KNOWLEDGE_MEK_FILE")
+        try:
+            os.environ["DW_KNOWLEDGE_MEK_FILE"] = str(mek_path)
+            loaded = load_runtime_mek()
+            self.assertEqual(expected, loaded)
+            result = create_knowledge_backup(self.source, self.root / "runtime-backup.dwbackup", loaded)
+            self.assertTrue(result["encrypted"])
+        finally:
+            if previous is None:
+                os.environ.pop("DW_KNOWLEDGE_MEK_FILE", None)
+            else:
+                os.environ["DW_KNOWLEDGE_MEK_FILE"] = previous
 
     def test_restore_to_new_dummy_database(self):
         target = self.root / "restored.sqlite3"
