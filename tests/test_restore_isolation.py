@@ -245,11 +245,15 @@ class IsolatedEngineeringJournalRestoreTests(unittest.TestCase):
 
         corrupt_sqlite = self.root / "corrupt-chain.sqlite"
         corrupt_sqlite.write_bytes(self.gzip.decompress(self.packed))
-        with sqlite3.connect(corrupt_sqlite) as db:
+        db = sqlite3.connect(corrupt_sqlite)
+        try:
             db.execute(
                 "UPDATE events SET payload=? WHERE seq=1",
                 ('{"marker":"TAMPERED-SYNTHETIC-EVENT"}',),
             )
+            db.commit()
+        finally:
+            db.close()
         corrupt_snapshot = self.gzip.compress(corrupt_sqlite.read_bytes(), mtime=0)
 
         sentinel = self.EngineeringMemory(self.target)
