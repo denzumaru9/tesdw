@@ -1,0 +1,14 @@
+# Optional integrations. Install only the capability packages you intend to run.
+faster-whisper>=1.1,<2
+kokoro>=0.9,<1
+soundfile>=0.12,<1
+numpy>=1.26,<3
+mem0ai>=0.1,<1
+graphiti-core>=0.18,<1
+langgraph>=0.2,<2
+langgraph-checkpoint-sqlite>=2,<4
+bandit>=1.7,<2
+
+# Qwen inference uses DW's existing local OpenAI-compatible endpoint (stdlib only).
+# OpenHands is installed separately following its official installation guide:
+# https://github.com/All-Hands-AI/OpenHands
