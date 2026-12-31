@@ -1,0 +1,31 @@
+name: Capability Lab Checks
+
+on:
+  pull_request:
+    branches: [main]
+    paths:
+      - "capability_lab/**"
+      - "scripts/**"
+      - "tests/test_capability_*.py"
+      - "requirements-capabilities.txt"
+      - "docs/CAPABILITY_*.md"
+      - "docs/THIRD_PARTY_LICENSES.md"
+      - ".github/workflows/capability-lab.yml"
+  push:
+    branches: ["capability-expansion/oss-adapter-foundation"]
+
+permissions:
+  contents: read
+
+jobs:
+  capability-contract:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+      - name: Compile capability modules
+        run: python -m compileall -q capability_lab scripts tests/test_capability_catalog.py tests/test_capability_scripts.py
+      - name: Run capability and safety-boundary tests
+        run: python -m unittest discover -s tests -p "test_capability_*.py" -v
