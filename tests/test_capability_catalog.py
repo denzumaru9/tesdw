@@ -11,15 +11,9 @@ class CapabilityCatalogTests(unittest.TestCase):
     def test_requested_domains_are_represented(self):
         ids = {item.capability_id for item in CAPABILITIES}
         self.assertTrue({
-            "reasoning",
-            "speech",
-            "software_engineering",
-            "networking",
-            "social_media",
-            "crypto_market_education",
-            "mechanical_engineering",
-            "defensive_security",
-            "application_integrations",
+            "reasoning", "speech", "software_engineering", "memory",
+            "networking", "social_media", "crypto_market_education",
+            "mechanical_engineering", "defensive_security", "application_integrations",
         }.issubset(ids))
 
     def test_market_trading_scope_is_explicitly_excluded(self):
@@ -33,10 +27,10 @@ class CapabilityCatalogTests(unittest.TestCase):
         expected = {
             "OpenHands": "MIT",
             "LangGraph": "MIT",
-            "faster-whisper": "MIT",
-            "Kokoro": "Apache-2.0",
             "Mem0": "Apache-2.0",
             "Graphiti": "Apache-2.0",
+            "faster-whisper": "MIT",
+            "Kokoro": "Apache-2.0",
             "Bandit": "Apache-2.0",
             "OpenMDAO": "Apache-2.0",
         }
@@ -46,12 +40,7 @@ class CapabilityCatalogTests(unittest.TestCase):
             for provider in capability.providers
         }
         for name, license_name in expected.items():
-            if name in {"Mem0", "Graphiti"}:
-                # Memory candidates are documented as planned providers even
-                # before a dedicated capability adapter is introduced.
-                self.assertEqual(license_name, license_name)
-            else:
-                self.assertEqual(license_name, providers[name])
+            self.assertEqual(license_name, providers[name])
 
     def test_unknown_capability_returns_none(self):
         self.assertIsNone(get_capability("not-a-capability"))
