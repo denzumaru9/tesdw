@@ -1,5 +1,5 @@
-"""Small resumable LangGraph workflow with SQLite checkpointing."""
-import argparse, json
+"""Resumable LangGraph task workflow with a persistent SQLite checkpointer."""
+import argparse, json, sqlite3
 from typing import TypedDict
 
 
@@ -10,30 +10,29 @@ class TaskState(TypedDict, total=False):
     result: str
 
 
-def build_graph(database: str = "dw_checkpoints.sqlite3"):
+def run(task: str, task_id: str, database: str = "dw_checkpoints.sqlite3") -> dict:
     try:
         from langgraph.graph import StateGraph, START, END
         from langgraph.checkpoint.sqlite import SqliteSaver
     except ImportError as exc:
-        raise RuntimeError("Install optional dependency: pip install -r requirements-capabilities.txt") from exc
+        raise RuntimeError("Install langgraph and langgraph-checkpoint-sqlite") from exc
 
-    def execute(state: TaskState) -> TaskState:
-        # Safe placeholder executor: orchestration/checkpoint works, but no
-        # arbitrary shell or repository changes are performed by this node.
-        return {"status": "planned", "result": f"Task accepted for executor: {state['task']}"}
+    def plan(state: TaskState) -> TaskState:
+        return {"status": "planned", "result": f"Task accepted: {state['task']}"}
 
     graph = StateGraph(TaskState)
-    graph.add_node("execute", execute)
-    graph.add_edge(START, "execute")
-    graph.add_edge("execute", END)
-    saver = SqliteSaver.from_conn_string(database)
-    return graph.compile(checkpointer=saver)
-
-
-def run(task: str, task_id: str, database: str = "dw_checkpoints.sqlite3") -> dict:
-    app = build_graph(database)
-    config = {"configurable": {"thread_id": task_id}}
-    return app.invoke({"task": task, "task_id": task_id, "status": "queued"}, config=config)
+    graph.add_node("plan", plan)
+    graph.add_edge(START, "plan")
+    graph.add_edge("plan", END)
+    conn = sqlite3.connect(database, check_same_thread=False)
+    try:
+        saver = SqliteSaver(conn)
+        saver.setup()
+        app = graph.compile(checkpointer=saver)
+        config = {"configurable": {"thread_id": task_id}}
+        return app.invoke({"task": task, "task_id": task_id, "status": "queued"}, config=config)
+    finally:
+        conn.close()
 
 
 def main():
