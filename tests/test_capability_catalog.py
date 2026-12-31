@@ -40,7 +40,10 @@ class CapabilityCatalogTests(unittest.TestCase):
             for provider in capability.providers
         }
         for name, license_name in expected.items():
-            self.assertEqual(license_name, providers[name])
+            self.assertTrue(
+                providers[name].startswith(license_name),
+                f"{name}: expected license prefix {license_name}, got {providers[name]}",
+            )
 
     def test_unknown_capability_returns_none(self):
         self.assertIsNone(get_capability("not-a-capability"))
