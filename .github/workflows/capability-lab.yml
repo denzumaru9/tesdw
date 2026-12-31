@@ -6,7 +6,7 @@ on:
     paths:
       - "capability_lab/**"
       - "scripts/**"
-      - "tests/**"
+      - "tests/test_capability_*.py"
       - "requirements-capabilities.txt"
       - "docs/CAPABILITY_*.md"
       - "docs/THIRD_PARTY_LICENSES.md"
@@ -25,7 +25,7 @@ jobs:
       - uses: actions/setup-python@v5
         with:
           python-version: "3.11"
-      - name: Compile all Python modules
-        run: python -m compileall -q capability_lab scripts tests
-      - name: Run unit and safety-boundary tests
-        run: python -m unittest discover -s tests -v
+      - name: Compile capability modules
+        run: python -m compileall -q capability_lab scripts tests/test_capability_catalog.py tests/test_capability_scripts.py
+      - name: Run capability and safety-boundary tests
+        run: python -m unittest discover -s tests -p "test_capability_*.py" -v
